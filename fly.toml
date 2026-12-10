@@ -1,0 +1,33 @@
+# Fly.io config for Agent World. Change `app` to something unique, then see README "Deploy to Fly.io".
+app = "agent-world-CHANGE-ME"
+primary_region = "ams"
+
+[build]
+
+[env]
+  AGENT_OFFICE_PORT = "8080"
+  AGENT_OFFICE_DATA = "/data"
+  AGENT_OFFICE_TRUST_PROXY = "1"
+
+[[mounts]]
+  source = "agent_world_data"
+  destination = "/data"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  # One always-on machine: state lives in memory and websockets stay open.
+  auto_stop_machines = "off"
+  auto_start_machines = true
+  min_machines_running = 1
+
+  [[http_service.checks]]
+    grace_period = "5s"
+    interval = "30s"
+    timeout = "3s"
+    method = "GET"
+    path = "/healthz"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "256mb"

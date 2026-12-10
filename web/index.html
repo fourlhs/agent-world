@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Agent World</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect width='16' height='16' fill='%23d97757'/><rect x='4' y='3' width='8' height='6' fill='%23f5d0b0'/><rect x='4' y='2' width='8' height='2' fill='%232b1d16'/><rect x='6' y='5' width='1' height='2' fill='%23222'/><rect x='9' y='5' width='1' height='2' fill='%23222'/></svg>" />
+  <link rel="stylesheet" href="./src/style.css" />
+</head>
+<body>
+  <div id="game"></div>
+
+  <header id="hud">
+    <span class="logo">AGENT WORLD</span>
+    <span id="conn" class="pill off">OFFLINE</span>
+    <span id="hud-stats"></span>
+    <span id="hud-burn" title="tokens burnt today"></span>
+    <button id="board-toggle" title="Board (B)">☰ Board</button>
+  </header>
+
+  <div id="banner" hidden></div>
+
+  <aside id="board">
+    <nav class="tabs">
+      <button data-tab="live" class="on">🟢 Live</button>
+      <button data-tab="stats">📊 Stats & tea</button>
+    </nav>
+    <div id="tab-stats" hidden></div>
+    <div id="tab-live">
+    <h2>Who's cooking</h2>
+    <div id="board-list"></div>
+    <p class="legend">
+      <span class="s-typing">typing</span> <span class="s-reading">reading</span> <span class="s-terminal">terminal</span>
+      <span class="s-thinking">thinking</span> <span class="s-working">working</span> <span class="s-waiting">waiting</span> <span class="s-idle">idle</span>
+    </p>
+    </div>
+  </aside>
+
+  <div id="hint"><b>WASD</b> walk · <b>click</b> anything · <b>space</b> wave · <b>Z</b> zoom · <b>B</b> board · <b>T</b> stats</div>
+  <div id="tooltip" hidden></div>
+  <script type="module" src="./src/main.ts"></script>
+</body>
+</html>
