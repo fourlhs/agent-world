@@ -83,6 +83,7 @@ test('mapped users get their own desk; old finished sessions are skipped', async
 
 test('unchanged polls do not recount; API errors never throw; filter falls back', async () => {
   const { poller, calls, sessions } = setup([422, [session('devin-5', 'running', 'working')], [session('devin-5', 'running', 'working')], 500, 429]);
+  poller.useFilter = true; // opt-in
   await poller.poll(); // 422 with filter -> retried without it
   assert.match(calls[0].url, /updated_after=/);
   assert.doesNotMatch(calls[1].url, /updated_after=/);

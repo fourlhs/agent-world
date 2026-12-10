@@ -72,7 +72,9 @@ export class DevinPoller {
     this.seen = new Map(); // session id -> { user, activity }
     this.failures = 0;
     this.announced = new Set(); // unmapped user ids already logged
-    this.useFilter = true;
+    // The updated_after filter is opt-in: in practice it hid every session, and we page through anyway.
+    this.useFilter = false;
+    this.sawSessions = false;
   }
 
   start() {
@@ -113,7 +115,12 @@ export class DevinPoller {
       pages++;
       if (!after || pages >= 10) break;
     }
-    if (!this.described) { this.described = true; this.log(describeResponse(first, items, pages, this.now())); }
+    // Describe the answer once at start, and once more the first time sessions show up.
+    if (!this.described || (!this.sawSessions && items.length)) {
+      this.described = true;
+      this.sawSessions ||= items.length > 0;
+      this.log(describeResponse(first, items, pages, this.now()));
+    }
     return items;
   }
 
