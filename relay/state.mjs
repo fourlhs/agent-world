@@ -223,6 +223,30 @@ export class OfficeState {
     return [...new Set(removed)];
   }
 
+  /**
+   * Live state for a restart (Railway redeploys): users + sessions without tool and file names,
+   * which refresh with the next event anyway.
+   */
+  dump() {
+    return {
+      savedAt: this.now(),
+      users: [...this.users.values()].map((u) => ({ ...u, machines: [...u.machines] })),
+      sessions: [...this.sessions.values()].map((s) => ({ ...s, tool: null, file: null })),
+    };
+  }
+
+  /** Restore a dump(), skipping anything that would already have expired. */
+  load(d) {
+    if (!d || !Array.isArray(d.users) || !Array.isArray(d.sessions)) return;
+    const t = this.now();
+    for (const s of d.sessions) {
+      if (s && typeof s.key === 'string' && t - s.lastSeen <= this.expireMs) this.sessions.set(s.key, s);
+    }
+    for (const u of d.users) {
+      if (u && typeof u.name === 'string' && t - u.lastSeen <= this.expireMs * 4) this.users.set(u.name, { ...u, machines: new Set(u.machines || []) });
+    }
+  }
+
   /** Nested snapshot: users -> sessions -> subagents. */
   snapshot() {
     const t = this.now();

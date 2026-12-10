@@ -177,7 +177,19 @@ if (isMain) {
     day: num(process.env.AGENT_OFFICE_BUDGET_DAY), week: num(process.env.AGENT_OFFICE_BUDGET_WEEK), month: num(process.env.AGENT_OFFICE_BUDGET_MONTH),
   }).filter(([, v]) => v));
   const stats = new Stats({ file: path.join(process.env.AGENT_OFFICE_DATA || path.join(ROOT, 'data'), 'stats.json'), budgets, log: console.error });
-  const { server, ingest, touch } = createServer({ token, password, trustProxy, hideFiles, stats });
+  // Who's on the island survives restarts (each Railway deploy restarts the relay).
+  const liveFile = path.join(process.env.AGENT_OFFICE_DATA || path.join(ROOT, 'data'), 'live.json');
+  const state = new OfficeState();
+  try { state.load(JSON.parse(fs.readFileSync(liveFile, 'utf8'))); } catch { /* first start */ }
+  const saveLive = () => {
+    try {
+      fs.mkdirSync(path.dirname(liveFile), { recursive: true });
+      fs.writeFileSync(liveFile + '.tmp', JSON.stringify(state.dump()));
+      fs.renameSync(liveFile + '.tmp', liveFile);
+    } catch (err) { console.error('live state save failed', err.message); }
+  };
+  setInterval(saveLive, 30_000).unref();
+  const { server, ingest, touch } = createServer({ token, password, trustProxy, hideFiles, stats, state });
   const devin = process.env.DEVIN_API_KEY && process.env.DEVIN_ORG_ID
     ? new DevinPoller({
       apiKey: process.env.DEVIN_API_KEY, orgId: process.env.DEVIN_ORG_ID, ingest, touch,
@@ -185,7 +197,7 @@ if (isMain) {
       intervalMs: (Number(process.env.DEVIN_POLL_SECONDS) || 15) * 1000,
     }).start()
     : null;
-  for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { stats.save(); process.exit(0); });
+  for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { stats.save(); saveLive(); process.exit(0); });
   server.listen(port, host, () => {
     console.log(`agent-office relay on http://${host === '0.0.0.0' ? 'localhost' : host}:${port}  (token ${token ? 'ON' : 'off'}, login ${password ? 'ON' : 'off'}, file names ${hideFiles ? 'hidden' : 'shown'}, devin ${devin ? 'ON' : 'off'})`);
   });

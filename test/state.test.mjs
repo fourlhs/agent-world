@@ -152,3 +152,23 @@ test('late events after SessionEnd/SubagentStop do not resurrect ghosts', () => 
   ev('SessionStart'); // resumed session comes back
   assert.equal(s.sessions.size, 1);
 });
+
+test('dump/load keeps who is on the island across a restart, without tool or file names', () => {
+  let t = 1000;
+  const a = new OfficeState({ now: () => t });
+  a.apply({ user: 'alice', machine: 'laptop', agent: 'claude', session_id: 'S1', event: 'PreToolUse', tool: 'Edit', file_basename: 'secret.ts' });
+  a.apply({ user: 'bob', machine: 'box', agent: 'claude', session_id: 'S2', event: 'SessionStart' });
+  const dump = JSON.parse(JSON.stringify(a.dump()));
+  assert.ok(!JSON.stringify(dump).includes('secret.ts'));
+  assert.ok(!JSON.stringify(dump).includes('Edit'));
+  const b = new OfficeState({ now: () => t + 60_000 });
+  b.load(dump);
+  const snap = b.snapshot();
+  assert.deepEqual(snap.users.map((u) => u.name), ['alice', 'bob']);
+  assert.equal(snap.users[0].sessions[0].state, 'typing');
+  assert.deepEqual(snap.users[0].machines, ['laptop']);
+  const late = new OfficeState({ now: () => t + 2 * 3600_000 });
+  late.load(dump);
+  assert.equal(late.snapshot().users[0]?.sessions.length ?? 0, 0);
+  late.load(null); late.load({ users: 'x' }); // garbage is ignored
+});

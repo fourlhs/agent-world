@@ -107,12 +107,32 @@ test('each Devin account gets its own desk, and new ids are logged once for mapp
   const desks = {};
   for (const s of sessions()) (desks[s.user] ??= []).push(s.id);
   assert.deepEqual(desks, { 'devin-2222': ['devin-6'], 'devin-4444': ['devin-7', 'devin-8'], carol: ['devin-9'], devin: ['devin-10'] });
-  assert.equal(logs.length, 2);
-  assert.match(logs[0], /DEVIN_USERS=user_11112222=<name>/);
+  const newUsers = logs.filter((l) => l.includes('new Devin user'));
+  assert.equal(newUsers.length, 2);
+  assert.match(newUsers[0], /DEVIN_USERS=user_11112222=<name>/);
 });
 
 test('DEVIN_DEFAULT_USER puts every unmapped session at one desk', async () => {
   const { poller, sessions } = setup([[session('devin-11', 'running', 'working', { user_id: 'user_x' })]], { defaultUser: 'devin' });
   await poller.poll();
   assert.equal(sessions()[0].user, 'devin');
+});
+
+test('follows pages and logs one privacy-safe description of the answer', async () => {
+  const logs = [];
+  const { server, ingest, touch, state } = createServer({ log: () => {} });
+  server.close();
+  const pages = {
+    '': { items: [session('devin-old', 'exit', null, { updated_at: 1 })], has_next_page: true, end_cursor: 'c1' },
+    c1: { items: [session('devin-new', 'running', 'working', { user_id: 'user_zzzz9999' })], has_next_page: false, end_cursor: null },
+  };
+  const fetch = async (url) => ({ ok: true, status: 200, json: async () => pages[new URL(url).searchParams.get('after') ?? ''] });
+  const poller = new DevinPoller({ apiKey: 'k', orgId: 'o', ingest, touch, fetch, now: () => NOW, log: (m) => logs.push(m) });
+  await poller.poll();
+  assert.deepEqual(state.snapshot().users.map((u) => u.name), ['devin-9999']);
+  const desc = logs.find((l) => l.startsWith('devin: API ok'));
+  assert.match(desc, /2 sessions over 2 page/);
+  assert.ok(!desc.includes('SECRET'), desc);
+  await poller.poll();
+  assert.equal(logs.filter((l) => l.startsWith('devin: API ok')).length, 1);
 });

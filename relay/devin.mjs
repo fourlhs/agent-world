@@ -33,6 +33,27 @@ export function devinActivity(s) {
   return 'working'; // new, claimed, resuming
 }
 
+/**
+ * One diagnostic line about the API's answer, logged once: counts, field NAMES, status values and
+ * timestamps only. Never titles or any other value.
+ */
+export function describeResponse(body, items, pages, now) {
+  const safe = (v) => String(v).replace(/[^a-z_]/gi, '').slice(0, 40);
+  const keys = body && typeof body === 'object' ? Object.keys(body).map(safe).join(',') : typeof body;
+  const itemKeys = items[0] && typeof items[0] === 'object' ? Object.keys(items[0]).map(safe).join(',') : '-';
+  const statuses = {};
+  let newest = 0, withUser = 0;
+  for (const s of items) {
+    const k = `${safe(s?.status)}/${safe(s?.status_detail)}`;
+    statuses[k] = (statuses[k] || 0) + 1;
+    const u = Number(s?.updated_at);
+    if (u) newest = Math.max(newest, u < 1e12 ? u * 1000 : u);
+    if (typeof s?.user_id === 'string' && s.user_id) withUser++;
+  }
+  const ago = newest ? `${Math.round((now - newest) / 60000)} min ago` : 'n/a';
+  return `devin: API ok. response [${keys}], ${items.length} sessions over ${pages} page(s), newest update ${ago}, ${withUser} with user_id, statuses ${JSON.stringify(statuses)}, session fields [${itemKeys}]`;
+}
+
 const EVENT_FOR = { working: 'PreToolUse', waiting: 'PermissionRequest', idle: 'Stop', gone: 'SessionEnd' };
 
 export function parseUserMap(str = '') {
@@ -69,16 +90,29 @@ export class DevinPoller {
   stop() { clearTimeout(this.timer); }
 
   async _list() {
-    const url = new URL(`/v3/organizations/${encodeURIComponent(this.orgId)}/sessions`, this.base);
-    url.searchParams.set('first', '100');
-    if (this.useFilter) url.searchParams.set('updated_after', String(Math.floor((this.now() - RECENT_MS) / 1000)));
-    const res = await this.fetch(url, { headers: { authorization: `Bearer ${this.apiKey}` } });
-    if (res.status === 400 || res.status === 422) {
-      if (this.useFilter) { this.useFilter = false; return this._list(); } // filter encoding not accepted: list unfiltered
+    // Follow every page: we can't rely on the API's sort order or on the filter being honoured.
+    const items = [];
+    let after = null, pages = 0, first;
+    for (;;) {
+      const url = new URL(`/v3/organizations/${encodeURIComponent(this.orgId)}/sessions`, this.base);
+      url.searchParams.set('first', '200');
+      if (after) url.searchParams.set('after', after);
+      if (this.useFilter) url.searchParams.set('updated_after', String(Math.floor((this.now() - RECENT_MS) / 1000)));
+      const res = await this.fetch(url, { headers: { authorization: `Bearer ${this.apiKey}` } });
+      if ((res.status === 400 || res.status === 422) && this.useFilter && pages === 0) {
+        this.useFilter = false; // filter encoding not accepted: list unfiltered
+        continue;
+      }
+      if (!res.ok) throw new Error(`Devin API ${res.status}`);
+      const body = await res.json();
+      first ??= body;
+      if (Array.isArray(body?.items)) items.push(...body.items);
+      after = body?.has_next_page && typeof body.end_cursor === 'string' && body.end_cursor ? body.end_cursor : null;
+      pages++;
+      if (!after || pages >= 10) break;
     }
-    if (!res.ok) throw new Error(`Devin API ${res.status}`);
-    const body = await res.json();
-    return Array.isArray(body?.items) ? body.items : [];
+    if (!this.described) { this.described = true; this.log(describeResponse(first, items, pages, this.now())); }
+    return items;
   }
 
   async poll() {
