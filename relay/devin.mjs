@@ -11,7 +11,9 @@
 //   DEVIN_API_KEY   cog_... service user key with ViewOrgSessions
 //   DEVIN_ORG_ID    your org id (Settings > Devin API shows it)
 //   DEVIN_USERS     optional "devin-user-id=alice,other-id=bob" -> put a session at that person's desk
-//   DEVIN_DEFAULT_USER  desk for unmapped sessions (default "devin")
+//   DEVIN_DEFAULT_USER  put ALL unmapped sessions at one desk with this name. Unset (default): every
+//                       Devin account gets its own desk "devin-<last 4 of its user id>", and the relay logs
+//                       each new user id once so you can map it in DEVIN_USERS.
 //   DEVIN_POLL_SECONDS  default 15
 
 const ID_SAFE = /[^A-Za-z0-9._:@+\-]/g;
@@ -43,11 +45,12 @@ export function parseUserMap(str = '') {
 }
 
 export class DevinPoller {
-  constructor({ apiKey, orgId, ingest, touch, users = new Map(), defaultUser = 'devin', fetch = globalThis.fetch,
+  constructor({ apiKey, orgId, ingest, touch, users = new Map(), defaultUser = '', fetch = globalThis.fetch,
     now = () => Date.now(), log = console.error, intervalMs = 15_000, base = 'https://api.devin.ai' }) {
     Object.assign(this, { apiKey, orgId, ingest, touch, users, defaultUser, fetch, now, log, intervalMs, base });
     this.seen = new Map(); // session id -> { user, activity }
     this.failures = 0;
+    this.announced = new Set(); // unmapped user ids already logged
     this.useFilter = true;
   }
 
@@ -92,7 +95,7 @@ export class DevinPoller {
       const raw = s.session_id.replace(ID_SAFE, '').slice(0, 120);
       if (!raw) continue;
       const id = raw.startsWith('devin-') ? raw : `devin-${raw}`;
-      const user = this.users.get(String(s.user_id ?? '')) || this.defaultUser;
+      const user = this._userFor(s.user_id);
       const activity = devinActivity(s);
       const prev = this.seen.get(id);
 
@@ -112,6 +115,20 @@ export class DevinPoller {
         this.touch?.(`${prev.user}|${id}`); // still busy: keep it from expiring, without recounting
       }
     }
+  }
+
+  /** Desk name for a Devin user id: DEVIN_USERS mapping, else one shared desk, else "devin-<last4>". */
+  _userFor(userId) {
+    const uid = typeof userId === 'string' ? userId.replace(ID_SAFE, '').slice(0, 120) : '';
+    const mapped = this.users.get(uid);
+    if (mapped) return mapped;
+    if (this.defaultUser) return this.defaultUser;
+    if (!uid) return 'devin'; // e.g. sessions started by a service user / automation
+    if (!this.announced.has(uid)) {
+      this.announced.add(uid);
+      this.log(`devin: new Devin user ${uid} -> desk "devin-${uid.slice(-4)}". To rename: DEVIN_USERS=${uid}=<name>`);
+    }
+    return `devin-${uid.slice(-4)}`;
   }
 
   _emit(user, id, event) {

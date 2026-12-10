@@ -204,8 +204,14 @@ Devin runs in Cognition's cloud, so there's nothing to install on a laptop. Inst
 1. In Devin: **Settings → Devin API → Service users**, create a service user with a role that can view org
    sessions (`ViewOrgSessions`), and create its API key (`cog_...`, shown once). Note your org id.
 2. On the relay (Railway → Variables, or env): `DEVIN_API_KEY=cog_...` and `DEVIN_ORG_ID=<org id>`.
-3. Optional: `DEVIN_USERS=<devin user id>=alice,<id>=bob` puts each person's Devin sessions at their own desk.
-   Unmapped sessions sit at a desk called `devin` (`DEVIN_DEFAULT_USER` to rename). `DEVIN_POLL_SECONDS` changes the pace.
+One key per Devin **organization** is enough: it sees everyone's sessions.
+
+3. Every Devin account gets its own desk automatically, named `devin-<last 4 of its user id>`. The relay logs each
+   new one once (Railway → Deployments → logs), e.g.
+   `devin: new Devin user user_8f2a… -> desk "devin-1c9e". To rename: DEVIN_USERS=user_8f2a…=<name>`.
+   Set `DEVIN_USERS=<id>=alice,<id>=bob` to rename. Use the same name as that person's `--user` and their Devin
+   sessions sit at the same desk as their Claude Code agents. `DEVIN_DEFAULT_USER=devin` instead puts every
+   unmapped session at one shared desk. `DEVIN_POLL_SECONDS` changes the pace (default 15).
 
 | Devin status | on the island |
 |---|---|

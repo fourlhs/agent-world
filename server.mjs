@@ -181,7 +181,7 @@ if (isMain) {
   const devin = process.env.DEVIN_API_KEY && process.env.DEVIN_ORG_ID
     ? new DevinPoller({
       apiKey: process.env.DEVIN_API_KEY, orgId: process.env.DEVIN_ORG_ID, ingest, touch,
-      users: parseUserMap(process.env.DEVIN_USERS), defaultUser: process.env.DEVIN_DEFAULT_USER || 'devin',
+      users: parseUserMap(process.env.DEVIN_USERS), defaultUser: process.env.DEVIN_DEFAULT_USER || '',
       intervalMs: (Number(process.env.DEVIN_POLL_SECONDS) || 15) * 1000,
     }).start()
     : null;

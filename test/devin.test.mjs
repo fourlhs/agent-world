@@ -62,7 +62,7 @@ test('sessions show up, change state, and leave', async () => {
     [session('devin-1', 'exit', null)],
   ]);
   await poller.poll();
-  assert.deepEqual(sessions().map((s) => [s.user, s.agent, s.id, s.state]), [['devin', 'devin', 'devin-1', 'working']]);
+  assert.deepEqual(sessions().map((s) => [s.user, s.agent, s.id, s.state]), [['devin-_abc', 'devin', 'devin-1', 'working']]);
   await poller.poll();
   assert.equal(sessions()[0].state, 'waiting');
   await poller.poll();
@@ -92,4 +92,27 @@ test('unchanged polls do not recount; API errors never throw; filter falls back'
   await poller.poll(); // 429
   assert.equal(poller.failures, 2);
   assert.equal(sessions().length, 1);
+});
+
+test('each Devin account gets its own desk, and new ids are logged once for mapping', async () => {
+  const logs = [];
+  const { poller, sessions } = setup([[
+    session('devin-6', 'running', 'working', { user_id: 'user_11112222' }),
+    session('devin-7', 'running', 'working', { user_id: 'user_33334444' }),
+    session('devin-8', 'running', 'working', { user_id: 'user_33334444' }),
+    session('devin-9', 'running', 'working', { user_id: 'user_mapped' }),
+    session('devin-10', 'running', 'working', { user_id: null }),
+  ]], { users: parseUserMap('user_mapped=carol'), log: (m) => logs.push(m) });
+  await poller.poll();
+  const desks = {};
+  for (const s of sessions()) (desks[s.user] ??= []).push(s.id);
+  assert.deepEqual(desks, { 'devin-2222': ['devin-6'], 'devin-4444': ['devin-7', 'devin-8'], carol: ['devin-9'], devin: ['devin-10'] });
+  assert.equal(logs.length, 2);
+  assert.match(logs[0], /DEVIN_USERS=user_11112222=<name>/);
+});
+
+test('DEVIN_DEFAULT_USER puts every unmapped session at one desk', async () => {
+  const { poller, sessions } = setup([[session('devin-11', 'running', 'working', { user_id: 'user_x' })]], { defaultUser: 'devin' });
+  await poller.poll();
+  assert.equal(sessions()[0].user, 'devin');
 });
