@@ -149,7 +149,6 @@ test('whoami logs only the token owner id, and old sessions do not announce user
   await poller.whoami();
   await poller.poll();
   assert.ok(logs.some((l) => l.includes('belongs to Devin user user-aaaa1234 -> desk "devin-1234"')));
-  assert.ok(!logs.join('
-').includes('SECRET'));
+  assert.ok(!logs.join(' ').includes('SECRET'));
   assert.ok(!logs.some((l) => l.includes('user-old0000')));
 });
