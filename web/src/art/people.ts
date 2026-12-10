@@ -32,11 +32,12 @@ const PANTS = ['#2f3b59', '#3a3f4b', '#4b3a2f', '#2d4a3e', '#24262e'];
 const SHOES = ['#1b1b1b', '#3b2a20', '#efefef'];
 const HATS = ['#d9534f', '#3a7bd5', '#2e8b57', '#f0ad4e'];
 
-/** Shirt palettes per agent type, so you can tell Claude / Codex / SDK apart at a glance. */
+/** Shirt palettes per agent type, so you can tell Claude / Codex / SDK / Devin apart at a glance. */
 export const AGENT_SHIRTS: Record<string, string[]> = {
   claude: ['#d97757', '#e0895f', '#c8643f', '#e8a07a'],
   codex: ['#2fa39a', '#3cb38a', '#1f8f84', '#58c4a6'],
   sdk: ['#8a6ad6', '#9b7ee0', '#7556c4'],
+  devin: ['#3f6fd8', '#5a86e6', '#2c58b8'],
 };
 
 export function lookFor(seed: string, agent: string, subagent: boolean): Look {

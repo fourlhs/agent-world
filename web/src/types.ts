@@ -3,7 +3,7 @@ export type State = 'idle' | 'thinking' | 'typing' | 'reading' | 'terminal' | 'w
 export interface AgentView {
   key: string;
   id: string;
-  agent: 'claude' | 'codex' | 'sdk';
+  agent: 'claude' | 'codex' | 'sdk' | 'devin';
   machine: string;
   repo: string | null;
   state: State;

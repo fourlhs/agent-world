@@ -6,6 +6,7 @@
 //   AGENT_OFFICE_TRUST_PROXY (off; set 1 behind Fly/Render/nginx so https + client IP are read from headers)
 //   AGENT_OFFICE_HIDE_FILES (off; set 1 to drop file names from every event, whatever the hooks send)
 //   AGENT_OFFICE_DATA (./data, where stats.json lives)
+//   DEVIN_API_KEY + DEVIN_ORG_ID (off; when set, Devin cloud sessions appear too, see relay/devin.mjs)
 //   AGENT_OFFICE_BUDGET_DAY / _WEEK / _MONTH (token meter targets)
 import http from 'node:http';
 import crypto from 'node:crypto';
@@ -16,6 +17,7 @@ import { WebSocketServer } from 'ws';
 import { OfficeState, validateEvent } from './relay/state.mjs';
 import { Stats } from './relay/stats.mjs';
 import { createAuth, LOGIN_PAGE } from './relay/auth.mjs';
+import { DevinPoller, parseUserMap } from './relay/devin.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const DIST = path.join(ROOT, 'web', 'dist');
@@ -46,6 +48,21 @@ export function createServer({ token = '', password = '', hideFiles = false, tru
     return got.length === expected.length && crypto.timingSafeEqual(got, expected);
   };
 
+  /** One way in for every event (hooks over HTTP, the Devin poller): validate, apply, count, broadcast. */
+  function ingest(body) {
+    const { event, error } = validateEvent(body);
+    if (error) return { error };
+    if (hideFiles) delete event.file_basename;
+    let result;
+    let burn = 0;
+    try { result = state.apply(event); burn = stats.record(event); } catch (err) { log('apply failed', err); return { error: 'internal' }; }
+    if (result.ignored && !burn) return {};
+    const burnMsg = burn ? { key: `${event.user}|${event.parent_session_id ?? event.session_id}`, user: event.user, tokens: burn } : undefined;
+    try { broadcast({ type: 'event', changed: result.changed, removed: result.removed, burn: burnMsg, snapshot: snap() }); }
+    catch (err) { log('broadcast failed', err); }
+    return {};
+  }
+
   const server = http.createServer((req, res) => {
     let url;
     try { url = new URL(req.url, 'http://x'); } catch { return send(res, 400, { error: 'bad url' }); }
@@ -68,17 +85,8 @@ export function createServer({ token = '', password = '', hideFiles = false, tru
         if (res.writableEnded) return;
         let body;
         try { body = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { return send(res, 400, { error: 'bad json' }); }
-        const { event, error } = validateEvent(body);
-        if (error) return send(res, 400, { error });
-        if (hideFiles) delete event.file_basename;
-        let result;
-        let burn = 0;
-        try { result = state.apply(event); burn = stats.record(event); } catch (err) { log('apply failed', err); return send(res, 500, { error: 'internal' }); }
-        send(res, 204, '');
-        if (result.ignored && !burn) return;
-        const burnMsg = burn ? { key: `${event.user}|${event.parent_session_id ?? event.session_id}`, user: event.user, tokens: burn } : undefined;
-        try { broadcast({ type: 'event', changed: result.changed, removed: result.removed, burn: burnMsg, snapshot: snap() }); }
-        catch (err) { log('broadcast failed', err); }
+        const r = ingest(body);
+        send(res, r.error === 'internal' ? 500 : r.error ? 400 : 204, r.error ? { error: r.error } : '');
       });
       return;
     }
@@ -149,7 +157,8 @@ export function createServer({ token = '', password = '', hideFiles = false, tru
   sweep.unref();
   server.on('close', () => { clearInterval(sweep); wss.close(); stats.save(); });
 
-  return { server, state, wss };
+  const touch = (key) => { const s = state.sessions.get(key); if (s) s.lastSeen = Date.now(); };
+  return { server, state, wss, ingest, touch };
 }
 
 const isMain = (() => {
@@ -168,9 +177,16 @@ if (isMain) {
     day: num(process.env.AGENT_OFFICE_BUDGET_DAY), week: num(process.env.AGENT_OFFICE_BUDGET_WEEK), month: num(process.env.AGENT_OFFICE_BUDGET_MONTH),
   }).filter(([, v]) => v));
   const stats = new Stats({ file: path.join(process.env.AGENT_OFFICE_DATA || path.join(ROOT, 'data'), 'stats.json'), budgets, log: console.error });
-  const { server } = createServer({ token, password, trustProxy, hideFiles, stats });
+  const { server, ingest, touch } = createServer({ token, password, trustProxy, hideFiles, stats });
+  const devin = process.env.DEVIN_API_KEY && process.env.DEVIN_ORG_ID
+    ? new DevinPoller({
+      apiKey: process.env.DEVIN_API_KEY, orgId: process.env.DEVIN_ORG_ID, ingest, touch,
+      users: parseUserMap(process.env.DEVIN_USERS), defaultUser: process.env.DEVIN_DEFAULT_USER || 'devin',
+      intervalMs: (Number(process.env.DEVIN_POLL_SECONDS) || 15) * 1000,
+    }).start()
+    : null;
   for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { stats.save(); process.exit(0); });
   server.listen(port, host, () => {
-    console.log(`agent-office relay on http://${host === '0.0.0.0' ? 'localhost' : host}:${port}  (token ${token ? 'ON' : 'off'}, login ${password ? 'ON' : 'off'}, file names ${hideFiles ? 'hidden' : 'shown'})`);
+    console.log(`agent-office relay on http://${host === '0.0.0.0' ? 'localhost' : host}:${port}  (token ${token ? 'ON' : 'off'}, login ${password ? 'ON' : 'off'}, file names ${hideFiles ? 'hidden' : 'shown'}, devin ${devin ? 'ON' : 'off'})`);
   });
 }

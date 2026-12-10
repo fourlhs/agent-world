@@ -196,6 +196,30 @@ Clone, then `npm install && npm run build && AGENT_OFFICE_TOKEN=<secret> npm sta
 `pm2 start server.mjs --name agent-world` (or a systemd unit / Windows Task Scheduler). Same steps as the
 Tailscale section; it just doesn't sleep when your laptop does.
 
+## Devin
+
+Devin runs in Cognition's cloud, so there's nothing to install on a laptop. Instead the relay polls the Devin API
+(v3) every 15 s and shows each recent Devin session as a character in a blue shirt.
+
+1. In Devin: **Settings → Devin API → Service users**, create a service user with a role that can view org
+   sessions (`ViewOrgSessions`), and create its API key (`cog_...`, shown once). Note your org id.
+2. On the relay (Railway → Variables, or env): `DEVIN_API_KEY=cog_...` and `DEVIN_ORG_ID=<org id>`.
+3. Optional: `DEVIN_USERS=<devin user id>=alice,<id>=bob` puts each person's Devin sessions at their own desk.
+   Unmapped sessions sit at a desk called `devin` (`DEVIN_DEFAULT_USER` to rename). `DEVIN_POLL_SECONDS` changes the pace.
+
+| Devin status | on the island |
+|---|---|
+| `running` + `working`, `new`, `claimed`, `resuming` | working |
+| `running` + `waiting_for_user` / `waiting_for_approval` | waiting (red screen, banner, counts as a wait) |
+| `running` + `finished`, `suspended` | idle |
+| `exit`, `error`, archived | leaves |
+
+**Privacy:** from each Devin session the relay reads only `session_id`, `status`, `status_detail`, `user_id`,
+`is_archived` and `updated_at`. Titles (usually your prompt), PR links, tags, outputs and URLs are never read
+into an event. `test/devin.test.mjs` stuffs every other field with secrets and checks none reach the page.
+Devin token / ACU usage isn't on the leaderboard (yet). Note that the API key lives on the relay, so keep it on a
+host you trust.
+
 ## How states are derived
 
 | state | from |
@@ -241,6 +265,7 @@ hooks/config-merge.mjs  install/uninstall merge logic
 install.mjs / uninstall.mjs
 server.mjs              relay: POST /event, GET /state, GET /ws, static page
 relay/state.mjs         validation + state machine (pure, tested)
+relay/devin.mjs         Devin cloud sessions via the Devin API (status only)
 relay/auth.mjs          optional page login (shared password, signed cookie, brute-force brake)
 relay/stats.mjs         day/week/month counters for meters + leaderboard (persisted to data/stats.json)
 web/                    Vite + TS + Phaser page (web/src/art = procedural pixel art, web/src/world = scene)

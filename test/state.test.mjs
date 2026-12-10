@@ -14,7 +14,7 @@ function setup() {
 
 test('hook and relay agree on the schema', () => {
   assert.deepEqual([...HOOK_EVENTS].sort(), [...EVENTS].sort());
-  assert.deepEqual([...HOOK_AGENTS].sort(), [...AGENTS].sort());
+  assert.deepEqual([...HOOK_AGENTS, 'devin'].sort(), [...AGENTS].sort()); // devin comes from the relay's poller, not a hook
 });
 
 test('a session walks through the main states', () => {

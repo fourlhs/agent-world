@@ -1,0 +1,95 @@
+// Devin sessions: polled from the Devin API, only status fields become events.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer } from '../server.mjs';
+import { DevinPoller, devinActivity, parseUserMap } from '../relay/devin.mjs';
+
+const NOW = 1_800_000_000_000;
+
+/** A Devin session as the v3 API returns it, with secrets in every field we must NOT read. */
+const session = (id, status, status_detail, extra = {}) => ({
+  session_id: id, status, status_detail, user_id: 'user_abc', org_id: 'org_1',
+  url: 'https://app.devin.ai/sessions/SECRET_URL',
+  title: 'SECRET_TITLE migrate the client manifests',
+  tags: ['SECRET_TAG'], structured_output: { SECRET_OUT: 'SECRET_OUT' },
+  pull_requests: [{ pr_url: 'https://github.com/SECRET_ORG/SECRET_REPO/pull/1', pr_state: 'open' }],
+  playbook_id: 'SECRET_PLAYBOOK', category: 'SECRET_CAT', acus_consumed: 3.5,
+  created_at: NOW / 1000 - 60, updated_at: NOW / 1000 - 10, is_archived: false,
+  ...extra,
+});
+
+function setup(pages, opts = {}) {
+  const { server, state, ingest, touch } = createServer({ log: () => {} });
+  server.close();
+  const calls = [];
+  let i = 0;
+  const fetch = async (url, init) => {
+    calls.push({ url: String(url), auth: init.headers.authorization });
+    const page = pages[Math.min(i++, pages.length - 1)];
+    if (typeof page === 'number') return { ok: false, status: page, json: async () => ({}) };
+    return { ok: true, status: 200, json: async () => ({ items: page, has_next_page: false }) };
+  };
+  const poller = new DevinPoller({ apiKey: 'cog_test', orgId: 'org_1', ingest, touch, fetch, now: () => NOW, log: () => {}, ...opts });
+  const sessions = () => state.snapshot().users.flatMap((u) => u.sessions.map((s) => ({ user: u.name, ...s })));
+  return { poller, state, calls, sessions };
+}
+
+test('status mapping', () => {
+  assert.equal(devinActivity({ status: 'running', status_detail: 'working' }), 'working');
+  assert.equal(devinActivity({ status: 'running', status_detail: 'waiting_for_user' }), 'waiting');
+  assert.equal(devinActivity({ status: 'running', status_detail: 'waiting_for_approval' }), 'waiting');
+  assert.equal(devinActivity({ status: 'running', status_detail: 'finished' }), 'idle');
+  assert.equal(devinActivity({ status: 'suspended', status_detail: 'inactivity' }), 'idle');
+  assert.equal(devinActivity({ status: 'new' }), 'working');
+  assert.equal(devinActivity({ status: 'exit' }), 'gone');
+  assert.equal(devinActivity({ status: 'running', status_detail: 'working', is_archived: true }), 'gone');
+});
+
+test('privacy: only the status reaches the island, never titles, tags, PRs, URLs or outputs', async () => {
+  const { poller, state, calls } = setup([[session('devin-1', 'running', 'waiting_for_user')]]);
+  await poller.poll();
+  const wire = JSON.stringify(state.snapshot());
+  assert.ok(!wire.includes('SECRET'), wire);
+  assert.match(calls[0].url, /^https:\/\/api\.devin\.ai\/v3\/organizations\/org_1\/sessions\?/);
+  assert.equal(calls[0].auth, 'Bearer cog_test');
+});
+
+test('sessions show up, change state, and leave', async () => {
+  const { poller, sessions } = setup([
+    [session('devin-1', 'running', 'working')],
+    [session('devin-1', 'running', 'waiting_for_user')],
+    [session('devin-1', 'running', 'finished')],
+    [session('devin-1', 'exit', null)],
+  ]);
+  await poller.poll();
+  assert.deepEqual(sessions().map((s) => [s.user, s.agent, s.id, s.state]), [['devin', 'devin', 'devin-1', 'working']]);
+  await poller.poll();
+  assert.equal(sessions()[0].state, 'waiting');
+  await poller.poll();
+  assert.equal(sessions()[0].state, 'idle');
+  await poller.poll();
+  assert.equal(sessions().length, 0);
+});
+
+test('mapped users get their own desk; old finished sessions are skipped', async () => {
+  const { poller, sessions } = setup([[
+    session('devin-2', 'running', 'working', { user_id: 'user_alice' }),
+    session('devin-3', 'suspended', 'inactivity', { updated_at: NOW / 1000 - 86400 }),
+    session('devin-4', 'exit', null),
+  ]], { users: parseUserMap('user_alice=alice, x=y') });
+  await poller.poll();
+  assert.deepEqual(sessions().map((s) => [s.user, s.id]), [['alice', 'devin-2']]);
+});
+
+test('unchanged polls do not recount; API errors never throw; filter falls back', async () => {
+  const { poller, calls, sessions } = setup([422, [session('devin-5', 'running', 'working')], [session('devin-5', 'running', 'working')], 500, 429]);
+  await poller.poll(); // 422 with filter -> retried without it
+  assert.match(calls[0].url, /updated_after=/);
+  assert.doesNotMatch(calls[1].url, /updated_after=/);
+  await poller.poll();
+  assert.equal(sessions().length, 1);
+  await poller.poll(); // 500
+  await poller.poll(); // 429
+  assert.equal(poller.failures, 2);
+  assert.equal(sessions().length, 1);
+});

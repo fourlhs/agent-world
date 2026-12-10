@@ -22,7 +22,9 @@ export function lineFor(state: State, file: string, tool: string | null, isSub: 
     case 'reading': return pick([`reading ${file}, it's giving legacy`, 'who wrote this 😭', 'catching up on the lore', 'this code is so mid ngl', 'researching (doom-scrolling)']);
     case 'terminal': return pick(['npm install era 📦', 'tests go brrr', 'sudo make me a sandwich', 'hacking the mainframe 😎', 'if this fails it\'s a vibe check']);
     case 'thinking': return pick(['hmm… 🤔', 'big brain time', 'overthinking it rn', 'brb, buffering', 'thinking fr fr']);
-    case 'working': return pick([`using ${tool ?? 'tools'} no cap`, 'on my grind', 'busy, don\'t perceive me', 'locked in 🔒']);
+    case 'working':
+      if (tool === 'Devin') return pick(['cooking in the cloud ☁️', 'remote work era 🏝️', 'shipping from a VM somewhere', 'devin mode: activated', 'ACUs go brrr']);
+      return pick([`using ${tool ?? 'tools'} no cap`, 'on my grind', 'busy, don\'t perceive me', 'locked in 🔒']);
     case 'idle': return pick(['zzz… 5 more minutes', 'give me a task bestie', 'so bored it\'s actually crazy', 'touching grass 🌱', 'unemployed era']);
   }
   return isSub ? 'on it, boss 🫡' : 'hiii';

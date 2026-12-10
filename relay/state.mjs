@@ -1,7 +1,7 @@
 // Relay state: users -> sessions (-> subagents via parent link).
 // Pure-ish module (time is injected) so it can be unit tested.
 
-export const AGENTS = ['claude', 'codex', 'sdk'];
+export const AGENTS = ['claude', 'codex', 'sdk', 'devin'];
 export const EVENTS = [
   'SessionStart', 'SessionEnd', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse',
   'PermissionRequest', 'Idle', 'SubagentStart', 'SubagentStop', 'Stop',
