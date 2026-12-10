@@ -76,6 +76,7 @@ export class DevinPoller {
   }
 
   start() {
+    this.log(`devin: polling every ${Math.round(this.intervalMs / 1000)} s`);
     const loop = async () => {
       await this.poll();
       // Back off on errors (rate limits, bad key) up to 5 minutes.
@@ -98,7 +99,8 @@ export class DevinPoller {
       url.searchParams.set('first', '200');
       if (after) url.searchParams.set('after', after);
       if (this.useFilter) url.searchParams.set('updated_after', String(Math.floor((this.now() - RECENT_MS) / 1000)));
-      const res = await this.fetch(url, { headers: { authorization: `Bearer ${this.apiKey}` } });
+      // Never hang: a stuck request would silently stop the whole poll loop.
+      const res = await this.fetch(url, { headers: { authorization: `Bearer ${this.apiKey}` }, signal: AbortSignal.timeout(10_000) });
       if ((res.status === 400 || res.status === 422) && this.useFilter && pages === 0) {
         this.useFilter = false; // filter encoding not accepted: list unfiltered
         continue;
@@ -120,7 +122,7 @@ export class DevinPoller {
     try { items = await this._list(); this.failures = 0; }
     catch (err) {
       this.failures++;
-      if (this.failures === 1 || this.failures % 20 === 0) this.log(`devin: ${err.message}`);
+      if (this.failures === 1 || this.failures % 20 === 0) this.log(`devin: ${err.name === 'TimeoutError' ? 'Devin API did not answer within 10 s' : err.message}${err.cause?.code ? ` (${err.cause.code})` : ''}`);
       return;
     }
     const t = this.now();

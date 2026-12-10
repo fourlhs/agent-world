@@ -9,6 +9,7 @@
 //   DEVIN_API_KEY + DEVIN_ORG_ID (off; when set, Devin cloud sessions appear too, see relay/devin.mjs)
 //   AGENT_OFFICE_BUDGET_DAY / _WEEK / _MONTH (token meter targets)
 import http from 'node:http';
+import dns from 'node:dns';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -165,6 +166,7 @@ const isMain = (() => {
   try { return path.resolve(process.argv[1] || '') === fileURLToPath(import.meta.url); } catch { return false; }
 })();
 if (isMain) {
+  dns.setDefaultResultOrder('ipv4first'); // some hosts (Railway) have no outbound IPv6 by default
   const port = Number(process.env.AGENT_OFFICE_PORT || process.env.PORT || 4545); // PORT: set by Railway/Render
   const host = process.env.AGENT_OFFICE_HOST || '0.0.0.0';
   const token = process.env.AGENT_OFFICE_TOKEN || '';
