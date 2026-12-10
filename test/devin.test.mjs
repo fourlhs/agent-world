@@ -137,3 +137,19 @@ test('follows pages and logs one privacy-safe description of the answer', async 
   await poller.poll();
   assert.equal(logs.filter((l) => l.startsWith('devin: API ok')).length, 1);
 });
+
+test('whoami logs only the token owner id, and old sessions do not announce users', async () => {
+  const logs = [];
+  const { server, ingest, touch } = createServer({ log: () => {} });
+  server.close();
+  const fetch = async (url) => new URL(url).pathname === '/v3/self'
+    ? { ok: true, status: 200, json: async () => ({ user_id: 'user-aaaa1234', email: 'SECRET@x.com', name: 'SECRET NAME' }) }
+    : { ok: true, status: 200, json: async () => ({ items: [session('devin-z', 'suspended', 'inactivity', { user_id: 'user-old0000', updated_at: 1 })] }) };
+  const poller = new DevinPoller({ apiKey: 'k', orgId: 'o', ingest, touch, fetch, now: () => NOW, log: (m) => logs.push(m) });
+  await poller.whoami();
+  await poller.poll();
+  assert.ok(logs.some((l) => l.includes('belongs to Devin user user-aaaa1234 -> desk "devin-1234"')));
+  assert.ok(!logs.join('
+').includes('SECRET'));
+  assert.ok(!logs.some((l) => l.includes('user-old0000')));
+});

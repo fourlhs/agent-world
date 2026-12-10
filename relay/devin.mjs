@@ -79,6 +79,7 @@ export class DevinPoller {
 
   start() {
     this.log(`devin: polling every ${Math.round(this.intervalMs / 1000)} s`);
+    this.whoami();
     const loop = async () => {
       await this.poll();
       // Back off on errors (rate limits, bad key) up to 5 minutes.
@@ -138,13 +139,13 @@ export class DevinPoller {
       const raw = s.session_id.replace(ID_SAFE, '').slice(0, 120);
       if (!raw) continue;
       const id = raw.startsWith('devin-') ? raw : `devin-${raw}`;
-      const user = this._userFor(s.user_id);
       const activity = devinActivity(s);
       const prev = this.seen.get(id);
 
       if (!prev) {
         const updated = Number(s.updated_at) < 1e12 ? Number(s.updated_at) * 1000 : Number(s.updated_at);
         if (activity === 'gone' || activity === 'idle' && !(t - updated < RECENT_MS)) continue;
+        const user = this._userFor(s.user_id); // only now: logs name accounts that actually appear
         this.seen.set(id, { user, activity });
         this._emit(user, id, 'SessionStart');
         if (activity !== 'idle') this._emit(user, id, EVENT_FOR[activity]);
@@ -158,6 +159,20 @@ export class DevinPoller {
         this.touch?.(`${prev.user}|${id}`); // still busy: keep it from expiring, without recounting
       }
     }
+  }
+
+  /** Log which Devin account a personal token belongs to (its id only; never name or email). */
+  async whoami() {
+    try {
+      const res = await this.fetch(new URL('/v3/self', this.base), { headers: { authorization: `Bearer ${this.apiKey}` }, signal: AbortSignal.timeout(10_000) });
+      if (!res.ok) return;
+      const b = await res.json();
+      const raw = [b?.user_id, b?.id, b?.user?.id, b?.user?.user_id].find((v) => typeof v === 'string' && v);
+      const uid = raw ? raw.replace(ID_SAFE, '').slice(0, 120) : '';
+      if (!uid) return;
+      const desk = this.users.get(uid) || this.defaultUser || `devin-${uid.slice(-4)}`;
+      this.log(`devin: this API token belongs to Devin user ${uid} -> desk "${desk}" (that's whoever created the token)`);
+    } catch { /* optional nicety */ }
   }
 
   /** Desk name for a Devin user id: DEVIN_USERS mapping, else one shared desk, else "devin-<last4>". */
