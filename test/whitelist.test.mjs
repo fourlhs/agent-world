@@ -145,7 +145,7 @@ test('hook exits 0 within its deadline when the relay never answers', async () =
     const t0 = Date.now();
     const r = await runHook('claude', JSON.stringify(claudeFixtures(cwd)[1]), { AGENT_OFFICE_URL: `http://127.0.0.1:${hang.address().port}` });
     assert.equal(r.code, 0);
-    assert.ok(Date.now() - t0 < 1500, `took ${Date.now() - t0}ms`);
+    assert.ok(Date.now() - t0 < 2500, `took ${Date.now() - t0}ms`);
   } finally {
     hang.closeAllConnections?.();
     hang.close();

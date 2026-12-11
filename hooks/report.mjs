@@ -34,8 +34,8 @@ export const FIELDS = [
 export const TOKEN_FIELDS = ['in', 'out', 'cache_read', 'cache_write'];
 const MAX_TRANSCRIPT_BYTES = 64 * 1024 * 1024;
 
-const HARD_DEADLINE_MS = 1500; // absolute cap on how long this process lives
-const POST_TIMEOUT_MS = 300;
+const HARD_DEADLINE_MS = 1900; // absolute cap; stays under the 2 s SessionEnd hook timeout
+const POST_TIMEOUT_MS = 1500; // a hosted relay needs DNS+TLS per call (~300 ms+); hooks are async anyway
 
 /** Keep only a conservative charset and cap the length. Returns undefined if nothing is left. */
 export function clean(v, max = 64) {
