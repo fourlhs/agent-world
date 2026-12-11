@@ -11,6 +11,18 @@ const BEGS = ['bestie pls approve 🙏', 'you left them on read 💀', "it's giv
 
 const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const safeState = (s: unknown): State => (STATES.includes(s as State) ? (s as State) : 'idle');
+/** Only ever link to GitHub / Linear, over https. */
+const safeHref = (u: unknown) => {
+  try { const x = new URL(String(u)); return x.protocol === 'https:' && ['github.com', 'linear.app'].includes(x.hostname) ? x.href : null; } catch { return null; }
+};
+const link = (u: unknown, label: string, cls = '') => {
+  const h = safeHref(u);
+  return h ? `<a class="${cls}" href="${esc(h)}" target="_blank" rel="noopener noreferrer">${label}</a>` : `<span class="${cls}">${label}</span>`;
+};
+/** Small chips: Linear key + PR number, for the board rows. */
+const workChips = (a: AgentView) =>
+  (a.issue ? link(a.issue.url, esc(a.issue.key), 'chip issue') : '') +
+  (a.pr ? link(a.pr.url, `#${esc(a.pr.number)}`, `chip pr pr-${esc(a.pr.state ?? 'open')}`) : '');
 
 export class UI {
   private snap: Snapshot = { now: Date.now(), users: [] };
@@ -140,13 +152,16 @@ export class UI {
     return `<li class="${sub ? 'sub' : ''}"><span class="dot s-${st}"></span><span class="st s-${st}" title="${LABEL[st]}">${VIBE[st]}</span>
       <span class="who">${sub ? '↳ subagent' : esc(a.agent)}</span>
       <span class="what">${esc(a.repo ?? '—')}${a.tool ? ` · ${esc(a.tool)}` : ''}</span>
-      <span class="t">${this.ago(a.stateSince)}</span></li>`;
+      <span class="t">${this.ago(a.stateSince)}</span>${workChips(a) ? `<span class="work">${workChips(a)}${a.pr?.title ?? a.issue?.title ? ` <span class="muted">${esc(a.pr?.title ?? a.issue?.title)}</span>` : ''}</span>` : ''}</li>`;
   }
 
   private tipHtml(a: AgentView, user: string, sub: boolean) {
     const st = safeState(a.state);
     return `<div class="tt-head"><b>${esc(user)}</b> · ${esc(a.agent)}${sub ? ' <i>subagent</i>' : ''}</div>
       <div><span class="k">repo</span> ${esc(a.repo ?? '—')}</div>
+      ${a.branch ? `<div><span class="k">branch</span> <code>${esc(a.branch)}</code></div>` : ''}
+      ${a.issue ? `<div><span class="k">issue</span> <b>${esc(a.issue.key)}</b>${a.issue.title ? ` ${esc(a.issue.title)}` : ''}${a.issue.state ? ` <span class="muted">· ${esc(a.issue.state)}</span>` : ''}</div>` : ''}
+      ${a.pr ? `<div><span class="k">PR</span> <b>#${esc(a.pr.number)}</b>${a.pr.title ? ` ${esc(a.pr.title)}` : ''} <span class="pr-${esc(a.pr.state ?? 'open')}">· ${esc(a.pr.state ?? 'open')}</span></div>` : ''}
       <div><span class="k">state</span> <span class="s-${st}">${LABEL[st]}</span> <span class="muted">· ${VIBE[st]}</span></div>
       <div><span class="k">tool</span> ${esc(a.tool ?? '—')}${a.file ? ` · ${esc(a.file)}` : ''}</div>
       <div><span class="k">for</span> ${this.ago(a.stateSince)}</div>`;

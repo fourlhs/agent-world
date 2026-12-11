@@ -12,6 +12,11 @@ export const IDLE_EXPIRE_MS = 30 * 60 * 1000;
 const NAME_RE = /^[A-Za-z0-9._:@+\- ]{1,64}$/;
 const ID_RE = /^[A-Za-z0-9._:@+\-/]{1,260}$/;
 const FILE_RE = /^[A-Za-z0-9._:@+\- ]{1,96}$/;
+export const BRANCH_RE = /^[A-Za-z0-9._\/+-]{1,160}$/;
+export const GH_REPO_RE = /^[A-Za-z0-9._-]{1,100}\/[A-Za-z0-9._-]{1,100}$/;
+export const ISSUE_KEY_RE = /^[A-Z][A-Z0-9]{0,9}-\d{1,7}$/;
+/** Work context an event may carry (opt-in on the hook / Devin side). */
+export const WORK_FIELDS = ['branch', 'gh_repo', 'pr', 'issue'];
 
 /**
  * Validate an incoming event. Returns a NEW object containing only known
@@ -37,6 +42,13 @@ export function validateEvent(body) {
     opt('tool', NAME_RE);
     opt('repo', FILE_RE);
     opt('file_basename', FILE_RE);
+    opt('branch', BRANCH_RE);
+    opt('gh_repo', GH_REPO_RE);
+    opt('issue', ISSUE_KEY_RE);
+    if (body.pr !== undefined && body.pr !== null) {
+      if (!Number.isSafeInteger(body.pr) || body.pr < 1 || body.pr > 1e8) throw new Error('bad pr');
+      e.pr = body.pr;
+    }
     if (!AGENTS.includes(body.agent)) throw new Error('bad agent');
     e.agent = body.agent;
     if (!EVENTS.includes(body.event)) throw new Error('bad event');
@@ -110,6 +122,10 @@ export class OfficeState {
         state: 'idle',
         tool: null,
         file: null,
+        branch: null,
+        gh_repo: null,
+        pr: null,
+        issue: null,
         lastEvent: null,
         stateSince: t,
         firstSeen: t,
@@ -166,6 +182,7 @@ export class OfficeState {
     s.lastSeen = t;
     s.lastEvent = e.event;
     if (e.repo) s.repo = e.repo;
+    for (const k of WORK_FIELDS) if (e[k] !== undefined) s[k] = e[k];
     if (s.parent) {
       const p = this.sessions.get(s.parent);
       if (p) p.lastSeen = t;
@@ -208,6 +225,15 @@ export class OfficeState {
     return { changed: [s.key], removed: [] };
   }
 
+  /** Set work fields (already validated) on a live session without an activity event. */
+  annotate(key, work) {
+    const s = this.sessions.get(key);
+    if (!s) return false;
+    let changed = false;
+    for (const k of WORK_FIELDS) if (work[k] !== undefined && s[k] !== work[k]) { s[k] = work[k]; changed = true; }
+    return changed;
+  }
+
   /** Remove sessions not seen for expireMs. Returns removed keys. */
   expire() {
     const t = this.now();
@@ -248,7 +274,7 @@ export class OfficeState {
   }
 
   /** Nested snapshot: users -> sessions -> subagents. */
-  snapshot() {
+  snapshot(decorate = null) {
     const t = this.now();
     const users = [...this.users.values()]
       .sort((a, b) => a.firstSeen - b.firstSeen)
@@ -258,6 +284,7 @@ export class OfficeState {
           key: s.key, id: s.id, agent: s.agent, machine: s.machine, repo: s.repo,
           state: s.state, tool: s.tool, file: s.file, lastEvent: s.lastEvent,
           stateSince: s.stateSince, lastSeen: s.lastSeen,
+          ...(decorate ? decorate(s) : {}),
         });
         return {
           name: u.name,

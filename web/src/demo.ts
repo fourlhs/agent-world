@@ -65,6 +65,11 @@ export class Demo {
     return {
       key: `demo-${user}|s${j}`, id: `s${j}`, agent, machine: `${user}-laptop`, repo: rand(REPOS),
       state: rand(FLOW), tool: null, file: null, lastEvent: null, stateSince: now, lastSeen: now, subagents: [],
+      ...(j % 2 === 0 ? {
+        branch: `${user}/eng-${120 + j * 7}-fix-retry-logic`,
+        issue: { key: `ENG-${120 + j * 7}`, title: 'Retry failed webhooks with backoff', state: 'In Progress' },
+        pr: j === 0 ? { number: 40 + j, title: 'Retry webhooks with exponential backoff', state: 'open' as const } : null,
+      } : {}),
     };
   }
 

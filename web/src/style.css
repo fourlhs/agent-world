@@ -141,3 +141,19 @@ h3.small { margin: 8px 0 2px; font-weight: 400; }
 .aw-e { font-size: 16px; }
 .aw-t i, .aw-w i { display: block; font-size: 10px; color: var(--muted); font-style: normal; }
 .aw-w { text-align: right; font-weight: 700; color: #ffd27a; }
+
+/* Linear issue + GitHub PR chips (board rows) and states (tooltip) */
+.chip { display: inline-block; margin-left: 4px; padding: 0 4px; border-radius: 3px; font-size: 10px; line-height: 15px; text-decoration: none; color: #fff; }
+.chip.issue { background: #5e6ad2; }
+.chip.pr { background: #2da44e; }
+.chip.pr-draft { background: #6e7781; }
+.chip.pr-merged { background: #8250df; }
+.chip.pr-closed { background: #cf222e; }
+a.chip:hover { filter: brightness(1.2); }
+#tooltip .pr-open { color: #3fb950; }
+#tooltip .pr-merged { color: #a371f7; }
+#tooltip .pr-closed { color: #f85149; }
+#tooltip .pr-draft { color: var(--muted); }
+#tooltip code { font-size: 11px; }
+#board li .work { grid-column: 2 / -1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; margin-top: -1px; }
+#board li .work .chip:first-child { margin-left: 0; }

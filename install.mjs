@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Registers hooks/report.mjs with Claude Code (~/.claude/settings.json).
 // Idempotent; backs up the original file first.
-//   node install.mjs [--user NAME] [--url http://host:4545] [--token SECRET] [--hide-files | --show-files]
+//   node install.mjs [--user NAME] [--url http://host:4545] [--token SECRET] [--hide-files | --show-files] [--share-work | --no-share-work]
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -41,10 +41,12 @@ if (arg('url')) cfg.url = arg('url');
 if (arg('token')) cfg.token = arg('token');
 if (process.argv.includes('--hide-files')) cfg.hideFiles = true;
 if (process.argv.includes('--show-files')) delete cfg.hideFiles;
+if (process.argv.includes('--share-work')) cfg.shareWork = true;
+if (process.argv.includes('--no-share-work')) delete cfg.shareWork;
 cfg.user ??= os.userInfo().username;
 cfg.url ??= 'http://localhost:4545';
 if (JSON.stringify(cfg) !== before) writeJson(cfgFile, cfg);
-console.log(`✓ ${cfgFile}  (user=${cfg.user}, url=${cfg.url}, token=${cfg.token ? 'set' : 'none'}, file names=${cfg.hideFiles ? 'hidden' : 'shown'})`);
+console.log(`✓ ${cfgFile}  (user=${cfg.user}, url=${cfg.url}, token=${cfg.token ? 'set' : 'none'}, file names=${cfg.hideFiles ? 'hidden' : 'shown'}, branch+PR=${cfg.shareWork ? 'shared' : 'off'})`);
 
 // 2. Claude Code
 const claudeFile = path.join(HOME, '.claude', 'settings.json');

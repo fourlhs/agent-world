@@ -77,6 +77,7 @@ The **only** thing that leaves your machine is this object:
 | `tool` | `Edit`, `Bash` | tool **name** only (anything unusual becomes `other`) |
 | `repo` | `acme-app` | **basename** of the git root, if any |
 | `file_basename` | `invoice.ts` | **basename** of the one file being read/edited (`file_path` or patch header only) |
+| `branch` / `gh_repo` | `alice/eng-42-retry`, `acme/api` | **only with `--share-work`** (off by default): git branch + GitHub origin, see [Linear + GitHub](#linear--github-what-is-each-agent-working-on) |
 | `tokens` | `{in, out, cache_read, cache_write}` | four **integers** on `Stop` / `SubagentStop` / `SessionEnd` only (see below) |
 | `ts` | `1765...` | timestamp |
 
@@ -225,6 +226,25 @@ One key per Devin **organization** is enough: it sees everyone's sessions.
 into an event. `test/devin.test.mjs` stuffs every other field with secrets and checks none reach the page.
 Devin token / ACU usage isn't on the leaderboard (yet). Note that the API key lives on the relay, so keep it on a
 host you trust.
+
+## Linear + GitHub (what is each agent working on?)
+
+Off by default. When it's on, every agent on the board gets its **Linear issue** (key, title, state) and its
+**pull request** (number, title, open / draft / merged / closed), with links, plus the **branch** in the hover card.
+
+1. **Each laptop:** `node install.mjs --share-work`. The hook then also sends the current git branch name
+   and the GitHub `owner/repo` of `origin`, read from `.git/HEAD` and `.git/config`. Nothing else changes.
+2. **The relay (optional, for titles and states):**
+   - `GITHUB_TOKEN`: a fine-grained token with *Pull requests: read* on your repos. It finds the PR for each branch.
+   - `LINEAR_API_KEY`: a Linear personal API key. It fetches the issue whose key is in the branch name
+     (`alice/eng-42-retry-webhooks` gives `ENG-42`; Linear's "copy git branch name" already does this).
+
+   Without these, the board still shows the branch and the issue key.
+3. **Devin:** set `AGENT_OFFICE_SHARE_WORK=1` on the relay. It then reads each session's PR link, and the issue key
+   from its title (only the key is kept; the title is never sent).
+
+Branch names, issue titles and PR titles can describe client work. Turn this on only for a private, logged-in
+office. `test/work.test.mjs` checks that it stays off unless enabled and never sends paths or prompts.
 
 ## How states are derived
 

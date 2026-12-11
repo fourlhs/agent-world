@@ -15,6 +15,11 @@
 // transcript itself and its path never leave the machine.
 // See test/whitelist.test.mjs.
 //
+// OPT-IN (shareWork, `node install.mjs --share-work`, off by default): also the
+// current git branch name and the GitHub "owner/repo" of the origin remote, so
+// the island can show the Linear issue and the pull request each agent is on.
+// Read from .git/HEAD and .git/config; no git process is spawned.
+//
 // It never blocks or fails the agent: every code path exits 0.
 
 import fs from 'node:fs';
@@ -29,7 +34,7 @@ export const EVENTS = [
 ];
 export const FIELDS = [
   'user', 'machine', 'agent', 'session_id', 'parent_session_id', 'event',
-  'tool', 'repo', 'file_basename', 'tokens', 'ts',
+  'tool', 'repo', 'file_basename', 'branch', 'gh_repo', 'tokens', 'ts',
 ];
 export const TOKEN_FIELDS = ['in', 'out', 'cache_read', 'cache_write'];
 const MAX_TRANSCRIPT_BYTES = 64 * 1024 * 1024;
@@ -70,6 +75,51 @@ export function repoName(cwd) {
     dir = up;
   }
   return undefined;
+}
+
+const BRANCH_RE = /^[A-Za-z0-9._\/+-]{1,160}$/;
+const GH_PART_RE = /^[A-Za-z0-9._-]{1,100}$/;
+
+/** "owner/repo" from a github.com remote URL (https or ssh), else undefined. */
+export function githubRepo(url) {
+  if (typeof url !== 'string') return undefined;
+  const m = url.trim().match(/^(?:https?:\/\/(?:[^@\/]+@)?|ssh:\/\/git@|git@)github\.com[:\/]([^\/\s]+)\/([^\/\s]+?)(?:\.git)?\/?$/i);
+  if (!m || !GH_PART_RE.test(m[1]) || !GH_PART_RE.test(m[2])) return undefined;
+  return `${m[1]}/${m[2]}`;
+}
+
+/**
+ * Current branch + GitHub origin of the repo containing `cwd`, or {}. Reads .git/HEAD and
+ * .git/config directly (worktrees included). Never returns a path.
+ */
+export function gitInfo(cwd) {
+  if (typeof cwd !== 'string' || !cwd) return {};
+  try {
+    let dir = path.resolve(cwd);
+    let gitDir;
+    for (let i = 0; i < 64 && !gitDir; i++) {
+      const g = path.join(dir, '.git');
+      if (fs.existsSync(g)) gitDir = g;
+      else { const up = path.dirname(dir); if (up === dir) return {}; dir = up; }
+    }
+    if (!gitDir) return {};
+    if (fs.statSync(gitDir).isFile()) { // worktree / submodule: "gitdir: <path>"
+      const m = fs.readFileSync(gitDir, 'utf8').match(/^gitdir:\s*(.+)$/m);
+      if (!m) return {};
+      gitDir = path.resolve(dir, m[1].trim());
+    }
+    let common = gitDir;
+    try { common = path.resolve(gitDir, fs.readFileSync(path.join(gitDir, 'commondir'), 'utf8').trim()); } catch { /* normal repo */ }
+    const out = {};
+    const head = fs.readFileSync(path.join(gitDir, 'HEAD'), 'utf8').trim();
+    const ref = head.match(/^ref:\s*refs\/heads\/(.+)$/);
+    if (ref && BRANCH_RE.test(ref[1])) out.branch = ref[1];
+    const cfg = fs.readFileSync(path.join(common, 'config'), 'utf8');
+    const origin = cfg.match(/\[remote "origin"\][^[]*?^\s*url\s*=\s*(\S+)/m);
+    const gh = origin && githubRepo(origin[1]);
+    if (gh) out.gh_repo = gh;
+    return out;
+  } catch { return {}; }
 }
 
 /** Find the single file a tool is about to touch, and return ONLY its basename. */
@@ -156,7 +206,7 @@ export function mapEvent(raw) {
  * Build the whitelisted event. This is the ONLY function that decides what
  * leaves the machine. It reads specific fields by name and copies nothing else.
  */
-export function buildEvent(raw, { agent, user, machine, now = Date.now(), readTokens = transcriptTokens, hideFiles = false } = {}) {
+export function buildEvent(raw, { agent, user, machine, now = Date.now(), readTokens = transcriptTokens, hideFiles = false, shareWork = false, readGit = gitInfo } = {}) {
   if (!raw || typeof raw !== 'object') return undefined;
   const event = mapEvent(raw);
   if (!event) return undefined;
@@ -177,8 +227,15 @@ export function buildEvent(raw, { agent, user, machine, now = Date.now(), readTo
     tool: undefined,
     repo: repoName(raw.cwd),
     file_basename: undefined,
+    branch: undefined,
+    gh_repo: undefined,
     ts: now,
   };
+  if (shareWork) {
+    const g = readGit(raw.cwd) || {};
+    if (typeof g.branch === 'string' && BRANCH_RE.test(g.branch)) out.branch = g.branch;
+    if (typeof g.gh_repo === 'string' && githubRepo(`https://github.com/${g.gh_repo}`)) out.gh_repo = g.gh_repo;
+  }
   if (event === 'PreToolUse' || event === 'PostToolUse' || event === 'PermissionRequest') {
     out.tool = toolName(raw.tool_name);
     if (event !== 'PostToolUse' && !hideFiles) out.file_basename = fileBasename(raw.tool_input);
@@ -210,6 +267,8 @@ export function loadConfig(env = process.env, home = os.homedir()) {
     token: env.AGENT_OFFICE_TOKEN || file.token || '',
     // Never send file names, not even basenames (`node install.mjs --hide-files`).
     hideFiles: /^(1|true|yes)$/i.test(env.AGENT_OFFICE_HIDE_FILES || '') || file.hideFiles === true,
+    // Opt-in: branch name + GitHub owner/repo, for Linear issue / PR visibility (`--share-work`).
+    shareWork: /^(1|true|yes)$/i.test(env.AGENT_OFFICE_SHARE_WORK || '') || file.shareWork === true,
   };
 }
 
@@ -230,7 +289,7 @@ async function main() {
     const cfg = loadConfig();
     let raw;
     try { raw = JSON.parse(await readStdin()); } catch { return; }
-    const ev = buildEvent(raw, { agent, user: cfg.user, machine: cfg.machine, hideFiles: cfg.hideFiles });
+    const ev = buildEvent(raw, { agent, user: cfg.user, machine: cfg.machine, hideFiles: cfg.hideFiles, shareWork: cfg.shareWork });
     raw = undefined; // drop the full payload as early as possible
     if (!ev) return;
     const headers = { 'content-type': 'application/json' };

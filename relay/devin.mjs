@@ -6,6 +6,9 @@
 // status_detail, user_id, is_archived and updated_at. Titles (which are usually
 // the prompt), structured output, PR URLs, tags, repos and everything else are
 // never read into an event. test/devin.test.mjs proves this.
+// With shareWork on (AGENT_OFFICE_SHARE_WORK=1 on the relay) it ALSO reads the session's
+// pull request links (-> owner/repo + PR number) and pulls a Linear-style issue key
+// (ABC-123) out of the title. The title itself is still never sent anywhere.
 //
 // Env (on the relay):
 //   DEVIN_API_KEY   cog_... service user key with ViewOrgSessions
@@ -54,6 +57,22 @@ export function describeResponse(body, items, pages, now) {
   return `devin: API ok. response [${keys}], ${items.length} sessions over ${pages} page(s), newest update ${ago}, ${withUser} with user_id, statuses ${JSON.stringify(statuses)}, session fields [${itemKeys}]`;
 }
 
+import { issueKey, parsePrUrl } from './work.mjs';
+
+/** PR + issue key of a Devin session (only called with shareWork on). Never returns the title. */
+export function devinWork(s) {
+  const out = {};
+  const lists = [s?.pull_requests, s?.pull_request ? [s.pull_request] : null].filter(Array.isArray);
+  for (const list of lists) for (const p of list) {
+    const pr = parsePrUrl(typeof p === 'string' ? p : p?.pr_url ?? p?.url ?? p?.html_url);
+    if (pr) { Object.assign(out, pr); break; }
+  }
+  const key = issueKey(typeof s?.title === 'string' ? s.title : undefined)
+    ?? (Array.isArray(s?.tags) ? s.tags.map((t) => issueKey(typeof t === 'string' ? t : undefined)).find(Boolean) : undefined);
+  if (key) out.issue = key;
+  return out;
+}
+
 const EVENT_FOR = { working: 'PreToolUse', waiting: 'PermissionRequest', idle: 'Stop', gone: 'SessionEnd' };
 
 export function parseUserMap(str = '') {
@@ -66,9 +85,9 @@ export function parseUserMap(str = '') {
 }
 
 export class DevinPoller {
-  constructor({ apiKey, orgId, ingest, touch, users = new Map(), defaultUser = '', fetch = globalThis.fetch,
+  constructor({ apiKey, orgId, ingest, touch, annotate = null, shareWork = false, users = new Map(), defaultUser = '', fetch = globalThis.fetch,
     now = () => Date.now(), log = console.error, intervalMs = 15_000, base = 'https://api.devin.ai' }) {
-    Object.assign(this, { apiKey, orgId, ingest, touch, users, defaultUser, fetch, now, log, intervalMs, base });
+    Object.assign(this, { apiKey, orgId, ingest, touch, annotate, shareWork, users, defaultUser, fetch, now, log, intervalMs, base });
     this.seen = new Map(); // session id -> { user, activity }
     this.failures = 0;
     this.announced = new Set(); // unmapped user ids already logged
@@ -146,10 +165,16 @@ export class DevinPoller {
         const updated = Number(s.updated_at) < 1e12 ? Number(s.updated_at) * 1000 : Number(s.updated_at);
         if (activity === 'gone' || activity === 'idle' && !(t - updated < RECENT_MS)) continue;
         const user = this._userFor(s.user_id); // only now: logs name accounts that actually appear
-        this.seen.set(id, { user, activity });
-        this._emit(user, id, 'SessionStart');
+        const work = this.shareWork ? devinWork(s) : {};
+        this.seen.set(id, { user, activity, work: JSON.stringify(work) });
+        this._emit(user, id, 'SessionStart', work);
         if (activity !== 'idle') this._emit(user, id, EVENT_FOR[activity]);
         continue;
+      }
+      if (this.shareWork && activity !== 'gone') {
+        const work = devinWork(s);
+        const sig = JSON.stringify(work);
+        if (sig !== prev.work) { prev.work = sig; this.annotate?.(`${prev.user}|${id}`, work); }
       }
       if (prev.activity !== activity) {
         prev.activity = activity;
@@ -189,8 +214,8 @@ export class DevinPoller {
     return `devin-${uid.slice(-4)}`;
   }
 
-  _emit(user, id, event) {
-    const e = { user, machine: 'devin-cloud', agent: 'devin', session_id: id, event, ts: this.now() };
+  _emit(user, id, event, work = {}) {
+    const e = { user, machine: 'devin-cloud', agent: 'devin', session_id: id, event, ts: this.now(), ...work };
     if (event === 'PreToolUse' || event === 'PermissionRequest') e.tool = 'Devin';
     this.ingest(e);
   }

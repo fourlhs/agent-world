@@ -11,8 +11,15 @@ export interface AgentView {
   file: string | null;
   lastEvent: string | null;
   stateSince: number;
+  /** What it's working on (only when the team shares branches; see README "Linear + GitHub"). */
+  branch?: string | null;
+  pr?: PullRequest | null;
+  issue?: Issue | null;
   lastSeen: number;
 }
+
+export interface PullRequest { number: number; title?: string; url?: string; state?: 'open' | 'draft' | 'merged' | 'closed'; branch?: string }
+export interface Issue { key: string; title?: string; url?: string; state?: string }
 
 export interface SessionView extends AgentView {
   subagents: AgentView[];

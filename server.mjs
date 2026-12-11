@@ -7,6 +7,8 @@
 //   AGENT_OFFICE_HIDE_FILES (off; set 1 to drop file names from every event, whatever the hooks send)
 //   AGENT_OFFICE_DATA (./data, where stats.json lives)
 //   DEVIN_API_KEY + DEVIN_ORG_ID (off; when set, Devin cloud sessions appear too, see relay/devin.mjs)
+//   AGENT_OFFICE_SHARE_WORK (off; set 1 to read PR links / issue keys from Devin sessions)
+//   GITHUB_TOKEN / LINEAR_API_KEY (off; PR and issue titles + states for branches, see relay/work.mjs)
 //   AGENT_OFFICE_BUDGET_DAY / _WEEK / _MONTH (token meter targets)
 import http from 'node:http';
 import dns from 'node:dns';
@@ -19,6 +21,7 @@ import { OfficeState, validateEvent } from './relay/state.mjs';
 import { Stats } from './relay/stats.mjs';
 import { createAuth, LOGIN_PAGE } from './relay/auth.mjs';
 import { DevinPoller, parseUserMap } from './relay/devin.mjs';
+import { WorkLookup } from './relay/work.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const DIST = path.join(ROOT, 'web', 'dist');
@@ -28,14 +31,17 @@ const MIME = {
   '.png': 'image/png', '.svg': 'image/svg+xml', '.json': 'application/json', '.ico': 'image/x-icon',
 };
 
-export function createServer({ token = '', password = '', hideFiles = false, trustProxy = false, state = new OfficeState(), stats = new Stats(), log = console.log, auth = createAuth({ password, trustProxy }) } = {}) {
-  const snap = () => ({ ...state.snapshot(), stats: stats.summary() });
+export function createServer({ token = '', password = '', hideFiles = false, trustProxy = false, state = new OfficeState(), stats = new Stats(), log = console.log, auth = createAuth({ password, trustProxy }), githubToken = '', linearKey = '', fetch = globalThis.fetch } = {}) {
+  let work;
+  const snap = () => ({ ...state.snapshot((s) => work.decorate(s)), stats: stats.summary() });
   const wss = new WebSocketServer({ noServer: true });
 
   const broadcast = (msg) => {
     const data = JSON.stringify(msg);
     for (const c of wss.clients) if (c.readyState === 1) c.send(data);
   };
+
+  work = new WorkLookup({ githubToken, linearKey, fetch, log, onUpdate: () => broadcast({ type: 'snapshot', snapshot: snap() }) });
 
   const send = (res, code, body, type = 'application/json') => {
     res.writeHead(code, { 'content-type': type, 'cache-control': 'no-store' });
@@ -154,12 +160,19 @@ export function createServer({ token = '', password = '', hideFiles = false, tru
   const sweep = setInterval(() => {
     const removed = state.expire();
     if (removed.length) broadcast({ type: 'expire', removed, snapshot: snap() });
+    else if (work.enabled && wss.clients.size) snap(); // refresh stale PR / issue lookups (broadcasts if they changed)
   }, 60_000);
   sweep.unref();
   server.on('close', () => { clearInterval(sweep); wss.close(); stats.save(); });
 
   const touch = (key) => { const s = state.sessions.get(key); if (s) s.lastSeen = Date.now(); };
-  return { server, state, wss, ingest, touch };
+  /** Work fields for a live session (Devin PR links show up after the session started). */
+  const annotate = (key, fields) => {
+    const { event, error } = validateEvent({ user: 'x', machine: 'x', agent: 'devin', session_id: 'x', event: 'Stop', ...fields });
+    if (error || !state.annotate(key, event)) return;
+    broadcast({ type: 'event', changed: [key], removed: [], snapshot: snap() });
+  };
+  return { server, state, wss, ingest, touch, annotate, work };
 }
 
 const isMain = (() => {
@@ -191,16 +204,19 @@ if (isMain) {
     } catch (err) { console.error('live state save failed', err.message); }
   };
   setInterval(saveLive, 30_000).unref();
-  const { server, ingest, touch } = createServer({ token, password, trustProxy, hideFiles, stats, state });
+  const shareWork = /^(1|true|yes)$/i.test(process.env.AGENT_OFFICE_SHARE_WORK || '');
+  const githubToken = process.env.GITHUB_TOKEN || '';
+  const linearKey = process.env.LINEAR_API_KEY || '';
+  const { server, ingest, touch, annotate } = createServer({ token, password, trustProxy, hideFiles, stats, state, githubToken, linearKey, log: console.error });
   const devin = process.env.DEVIN_API_KEY && process.env.DEVIN_ORG_ID
     ? new DevinPoller({
-      apiKey: process.env.DEVIN_API_KEY, orgId: process.env.DEVIN_ORG_ID, ingest, touch,
+      apiKey: process.env.DEVIN_API_KEY, orgId: process.env.DEVIN_ORG_ID, ingest, touch, annotate, shareWork,
       users: parseUserMap(process.env.DEVIN_USERS), defaultUser: process.env.DEVIN_DEFAULT_USER || '',
       intervalMs: (Number(process.env.DEVIN_POLL_SECONDS) || 15) * 1000,
     }).start()
     : null;
   for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { stats.save(); saveLive(); process.exit(0); });
   server.listen(port, host, () => {
-    console.log(`agent-office relay on http://${host === '0.0.0.0' ? 'localhost' : host}:${port}  (token ${token ? 'ON' : 'off'}, login ${password ? 'ON' : 'off'}, file names ${hideFiles ? 'hidden' : 'shown'}, devin ${devin ? 'ON' : 'off'})`);
+    console.log(`agent-office relay on http://${host === '0.0.0.0' ? 'localhost' : host}:${port}  (token ${token ? 'ON' : 'off'}, login ${password ? 'ON' : 'off'}, file names ${hideFiles ? 'hidden' : 'shown'}, devin ${devin ? 'ON' : 'off'}, github ${githubToken ? 'ON' : 'off'}, linear ${linearKey ? 'ON' : 'off'})`);
   });
 }
